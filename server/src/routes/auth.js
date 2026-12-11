@@ -23,6 +23,7 @@ const signToken = (userId) =>
   jwt.sign({ userId }, process.env.JWT_SECRET, { expiresIn: "1d" });
 
 const validateEmailAndPassword = (email, password) => {
+  
   if (!email || !password) {
     throw createError(400, "Email and password are required");
   }
