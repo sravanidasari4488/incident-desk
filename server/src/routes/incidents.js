@@ -1,0 +1,249 @@
+import { Router } from "express";
+import mongoose from "mongoose";
+import Incident, { SEVERITIES, STATUSES } from "../models/Incident.js";
+import requireAuth from "../middleware/requireAuth.js";
+
+const router = Router();
+
+router.use(requireAuth);
+
+const createError = (status, message) => {
+  const err = new Error(message);
+  err.status = status;
+  return err;
+};
+
+const escapeRegExp = (text) =>
+  String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const assertValidId = (id) => {
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw createError(400, "Invalid incident id");
+  }
+};
+
+const findIncidentOr404 = async (id) => {
+  assertValidId(id);
+  const incident = await Incident.findById(id);
+  if (!incident) {
+    throw createError(404, "Incident not found");
+  }
+  return incident;
+};
+
+const ALLOWED_TRANSITIONS = {
+  open: ["investigating", "resolved"],
+  investigating: ["resolved", "open"],
+  resolved: ["investigating"],
+};
+
+router.post("/", async (req, res, next) => {
+  try {
+    const { title, description, service, relatedDeployment, severity } =
+      req.body ?? {};
+
+    if (!title || !String(title).trim()) {
+      throw createError(400, "Title is required");
+    }
+    if (!description || !String(description).trim()) {
+      throw createError(400, "Description is required");
+    }
+    if (!service || !String(service).trim()) {
+      throw createError(400, "Service is required");
+    }
+    if (!severity || !SEVERITIES.includes(String(severity))) {
+      throw createError(
+        400,
+        `Severity must be one of: ${SEVERITIES.join(", ")}`
+      );
+    }
+    if (
+      relatedDeployment !== undefined &&
+      relatedDeployment !== null &&
+      String(relatedDeployment).length > 200
+    ) {
+      throw createError(
+        400,
+        "Related deployment must be at most 200 characters"
+      );
+    }
+
+    const incident = await Incident.create({
+      title: String(title).trim(),
+      description: String(description).trim(),
+      service: String(service).trim(),
+      relatedDeployment:
+        relatedDeployment === undefined || relatedDeployment === null
+          ? undefined
+          : String(relatedDeployment).trim() || undefined,
+      severity: String(severity),
+      status: "open",
+      createdBy: req.userId,
+      timeline: [{ note: "Incident created", author: req.userId }],
+    });
+
+    res.status(201).json(incident);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/", async (req, res, next) => {
+  try {
+    const filter = {};
+
+    if (req.query.status !== undefined) {
+      const status = String(req.query.status);
+      if (STATUSES.includes(status)) {
+        filter.status = status;
+      }
+    }
+    if (req.query.severity !== undefined) {
+      const severity = String(req.query.severity);
+      if (SEVERITIES.includes(severity)) {
+        filter.severity = severity;
+      }
+    }
+    if (req.query.search !== undefined) {
+      const search = String(req.query.search).trim();
+      if (search) {
+        filter.title = new RegExp(escapeRegExp(search), "i");
+      }
+    }
+
+    const page = Math.max(1, parseInt(String(req.query.page ?? "1"), 10) || 1);
+    const limit = Math.min(
+      50,
+      Math.max(1, parseInt(String(req.query.limit ?? "20"), 10) || 20)
+    );
+    const skip = (page - 1) * limit;
+
+    const [incidents, total] = await Promise.all([
+      Incident.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit),
+      Incident.countDocuments(filter),
+    ]);
+
+    res.json({
+      incidents,
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// NOTE: /stats must be registered before /:id — Express matches in
+// registration order, so /:id first would swallow "stats" as an id.
+router.get("/stats", async (_req, res, next) => {
+  try {
+    const [total, byStatusResult, bySeverityResult] = await Promise.all([
+      Incident.countDocuments(),
+      Incident.aggregate([
+        { $group: { _id: "$status", count: { $sum: 1 } } },
+      ]),
+      Incident.aggregate([
+        { $group: { _id: "$severity", count: { $sum: 1 } } },
+      ]),
+    ]);
+
+    const byStatus = { open: 0, investigating: 0, resolved: 0 };
+    for (const row of byStatusResult) {
+      if (row._id in byStatus) {
+        byStatus[row._id] = row.count;
+      }
+    }
+
+    const bySeverity = { low: 0, medium: 0, high: 0, critical: 0 };
+    for (const row of bySeverityResult) {
+      if (row._id in bySeverity) {
+        bySeverity[row._id] = row.count;
+      }
+    }
+
+    res.json({ total, byStatus, bySeverity });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/:id", async (req, res, next) => {
+  try {
+    const incident = await findIncidentOr404(req.params.id);
+    res.json(incident);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch("/:id/status", async (req, res, next) => {
+  try {
+    const incident = await findIncidentOr404(req.params.id);
+
+    const { status } = req.body ?? {};
+    if (!status || !STATUSES.includes(String(status))) {
+      throw createError(400, `Status must be one of: ${STATUSES.join(", ")}`);
+    }
+
+    const nextStatus = String(status);
+    const allowed = ALLOWED_TRANSITIONS[incident.status] ?? [];
+    if (!allowed.includes(nextStatus)) {
+      throw createError(
+        400,
+        `Cannot change status from ${incident.status} to ${nextStatus}`
+      );
+    }
+
+    const previousStatus = incident.status;
+    incident.status = nextStatus;
+    incident.timeline.push({
+      note: `Status changed from ${previousStatus} to ${nextStatus}`,
+      author: req.userId,
+    });
+    await incident.save();
+
+    res.json(incident);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/:id/notes", async (req, res, next) => {
+  try {
+    const incident = await findIncidentOr404(req.params.id);
+
+    const { note } = req.body ?? {};
+    if (!note || !String(note).trim()) {
+      throw createError(400, "Note is required");
+    }
+
+    incident.timeline.push({
+      note: String(note).trim(),
+      author: req.userId,
+    });
+    await incident.save();
+
+    res.json(incident);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete("/:id", async (req, res, next) => {
+  try {
+    const incident = await findIncidentOr404(req.params.id);
+
+    if (String(incident.createdBy) !== String(req.userId)) {
+      throw createError(403, "Only the creator can delete this incident");
+    }
+
+    await incident.deleteOne();
+    res.json({ message: "Incident deleted" });
+  } catch (err) {
+    next(err);
+  }
+});
+
+export default router;
