@@ -219,7 +219,6 @@ router.patch("/:id/status", async (req, res, next) => {
       throw createError(400, `Status must be one of: ${STATUSES.join(", ")}`);
     }
 
-    // Validate expectedStatus if provided, and use it for atomic conditional update
     let expectedStatus;
     if (requestedExpected !== undefined && requestedExpected !== null) {
       expectedStatus = requireTrimmedString(
@@ -229,89 +228,50 @@ router.patch("/:id/status", async (req, res, next) => {
       if (!STATUSES.includes(expectedStatus)) {
         throw createError(400, `Status must be one of: ${STATUSES.join(", ")}`);
       }
-      // Pre-check transition from expected status
-      const allowed = ALLOWED_TRANSITIONS[expectedStatus] ?? [];
-      if (!allowed.includes(nextStatus)) {
-        throw createError(
-          400,
-          `Cannot change status from ${expectedStatus} to ${nextStatus}`
-        );
-      }
     }
 
-    // Build conditional filter: match id and expected current status
-    let filter;
-    if (expectedStatus !== undefined) {
-      filter = { _id: id, status: expectedStatus };
-    } else {
-      // No expectedStatus: allow any predecessor status
-      const predecessors = Object.entries(ALLOWED_TRANSITIONS)
-        .filter(([_, allowed]) => allowed.includes(nextStatus))
-        .map(([from]) => from);
-      filter = { _id: id, status: { $in: predecessors } };
+    const incident = await Incident.findById(id);
+    if (!incident) {
+      throw createError(404, "Incident not found");
     }
 
-    // Atomic conditional update; return the pre-update doc so the timeline
-    // note can use the status that was actually replaced.
-    let previous = await Incident.findOneAndUpdate(
-      filter,
-      { $set: { status: nextStatus } },
-      { new: false, runValidators: true }
-    );
+    const currentStatus = incident.status;
 
-    if (!previous) {
-      const incident = await Incident.findById(id);
-      if (!incident) {
-        throw createError(404, "Incident not found");
-      }
-
-      if (expectedStatus === undefined) {
-        const allowedFromCurrent = ALLOWED_TRANSITIONS[incident.status] ?? [];
-        if (!allowedFromCurrent.includes(nextStatus)) {
-          throw createError(
-            400,
-            `Cannot change status from ${incident.status} to ${nextStatus}`
-          );
-        }
-
-        // Rare race: status changed to another valid predecessor. Retry once.
-        const retriedPrevious = await Incident.findOneAndUpdate(
-          { _id: id, status: incident.status },
-          { $set: { status: nextStatus } },
-          { new: false, runValidators: true }
-        );
-        if (!retriedPrevious) {
-          const latest = await Incident.findById(id);
-          if (!latest) {
-            throw createError(404, "Incident not found");
-          }
-          throw createError(
-            400,
-            `Cannot change status from ${latest.status} to ${nextStatus}`
-          );
-        }
-        previous = retriedPrevious;
-      } else {
-        // expectedStatus was sent but no longer matches the current status
-        throw createError(
-          409,
-          `Incident status changed to ${incident.status}`
-        );
-      }
+    if (
+      expectedStatus !== undefined &&
+      expectedStatus !== currentStatus
+    ) {
+      throw createError(
+        409,
+        `Incident status changed to ${currentStatus}`
+      );
     }
 
-    const updated = await Incident.findByIdAndUpdate(
-      id,
+    const allowed = ALLOWED_TRANSITIONS[currentStatus] ?? [];
+    if (!allowed.includes(nextStatus)) {
+      throw createError(
+        400,
+        `Cannot change status from ${currentStatus} to ${nextStatus}`
+      );
+    }
+
+    const updated = await Incident.findOneAndUpdate(
+      { _id: id, status: currentStatus },
       {
+        $set: { status: nextStatus },
         $push: {
           timeline: {
-            note: `Status changed from ${previous.status} to ${nextStatus}`,
+            note: `Status changed from ${currentStatus} to ${nextStatus}`,
             author: req.userId,
           },
         },
       },
-      { new: true }
+      { new: true, runValidators: true }
     );
+
+    if (!updated) {
+      throw createError(409, "Incident status changed");
+    }
 
     res.json(updated);
   } catch (err) {
