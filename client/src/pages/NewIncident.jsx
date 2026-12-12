@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import api from "../api/axios";
-import { SEVERITIES, SEVERITY_LABELS } from "../constants/incidents";
+import { SEVERITIES, SEVERITY_LABELS, MAX_TITLE_LENGTH, MAX_DESCRIPTION_LENGTH, MAX_SERVICE_LENGTH } from "../constants/incidents";
 import { getErrorMessage } from "../utils/errors";
 
 const INITIAL_FORM = {
@@ -27,11 +27,20 @@ export default function NewIncident() {
     if (!form.title.trim()) {
       return "Title is required";
     }
+    if (form.title.trim().length > MAX_TITLE_LENGTH) {
+      return `Title must be at most ${MAX_TITLE_LENGTH} characters`;
+    }
     if (!form.description.trim()) {
       return "Description is required";
     }
+    if (form.description.trim().length > MAX_DESCRIPTION_LENGTH) {
+      return `Description must be at most ${MAX_DESCRIPTION_LENGTH} characters`;
+    }
     if (!form.service.trim()) {
       return "Service is required";
+    }
+    if (form.service.trim().length > MAX_SERVICE_LENGTH) {
+      return `Service must be at most ${MAX_SERVICE_LENGTH} characters`;
     }
     if (!SEVERITIES.includes(form.severity)) {
       return "Severity is required";
@@ -102,6 +111,7 @@ export default function NewIncident() {
             type="text"
             value={form.title}
             onChange={updateField("title")}
+            maxLength={MAX_TITLE_LENGTH}
             required
           />
         </label>
@@ -113,6 +123,7 @@ export default function NewIncident() {
             value={form.description}
             onChange={updateField("description")}
             required
+            maxLength={MAX_DESCRIPTION_LENGTH}
           />
         </label>
 
@@ -124,6 +135,7 @@ export default function NewIncident() {
               value={form.service}
               onChange={updateField("service")}
               required
+              maxLength={MAX_SERVICE_LENGTH}
             />
           </label>
 

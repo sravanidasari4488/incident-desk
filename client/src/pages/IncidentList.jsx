@@ -4,6 +4,7 @@ import api from "../api/axios";
 import Badge from "../components/Badge";
 import { EmptyState, ErrorState, LoadingState } from "../components/AsyncState";
 import {
+  MAX_PAGE,
   SEVERITIES,
   SEVERITY_LABELS,
   STATUSES,
@@ -18,7 +19,10 @@ export default function IncidentList() {
   const search = searchParams.get("search") || "";
   const status = searchParams.get("status") || "";
   const severity = searchParams.get("severity") || "";
-  const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
+  const page = Math.min(
+    MAX_PAGE,
+    Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1)
+  );
 
   const [draftSearch, setDraftSearch] = useState(search);
   const [data, setData] = useState(null);

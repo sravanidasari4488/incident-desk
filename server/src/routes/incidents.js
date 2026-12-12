@@ -1,6 +1,14 @@
 import { Router } from "express";
 import mongoose from "mongoose";
-import Incident, { SEVERITIES, STATUSES } from "../models/Incident.js";
+import Incident, {
+  SEVERITIES,
+  STATUSES,
+  MAX_TITLE_LENGTH,
+  MAX_DESCRIPTION_LENGTH,
+  MAX_SERVICE_LENGTH,
+  MAX_NOTE_LENGTH,
+  MAX_PAGE,
+} from "../models/Incident.js";
 import requireAuth from "../middleware/requireAuth.js";
 import { createError } from "../utils/errors.js";
 import { requireTrimmedString } from "../utils/strings.js";
@@ -39,11 +47,23 @@ router.post("/", async (req, res, next) => {
       req.body ?? {};
 
     const trimmedTitle = requireTrimmedString(title, "Title is required");
+    if (trimmedTitle.length > MAX_TITLE_LENGTH) {
+      throw createError(400, `Title must be at most ${MAX_TITLE_LENGTH} characters`);
+    }
+
     const trimmedDescription = requireTrimmedString(
       description,
       "Description is required"
     );
+    if (trimmedDescription.length > MAX_DESCRIPTION_LENGTH) {
+      throw createError(400, `Description must be at most ${MAX_DESCRIPTION_LENGTH} characters`);
+    }
+
     const trimmedService = requireTrimmedString(service, "Service is required");
+    if (trimmedService.length > MAX_SERVICE_LENGTH) {
+      throw createError(400, `Service must be at most ${MAX_SERVICE_LENGTH} characters`);
+    }
+
     const trimmedSeverity = requireTrimmedString(
       severity,
       `Severity must be one of: ${SEVERITIES.join(", ")}`
@@ -54,6 +74,7 @@ router.post("/", async (req, res, next) => {
         `Severity must be one of: ${SEVERITIES.join(", ")}`
       );
     }
+
     if (
       relatedDeployment !== undefined &&
       relatedDeployment !== null &&
@@ -93,12 +114,16 @@ router.get("/", async (req, res, next) => {
       const status = String(req.query.status);
       if (STATUSES.includes(status)) {
         filter.status = status;
+      } else {
+        throw createError(400, `Status must be one of: ${STATUSES.join(", ")}`);
       }
     }
     if (req.query.severity !== undefined) {
       const severity = String(req.query.severity);
       if (SEVERITIES.includes(severity)) {
         filter.severity = severity;
+      } else {
+        throw createError(400, `Severity must be one of: ${SEVERITIES.join(", ")}`);
       }
     }
     if (req.query.search !== undefined) {
@@ -108,7 +133,10 @@ router.get("/", async (req, res, next) => {
       }
     }
 
-    const page = Math.max(1, parseInt(String(req.query.page ?? "1"), 10) || 1);
+    const page = Math.min(
+      MAX_PAGE,
+      Math.max(1, parseInt(String(req.query.page ?? "1"), 10) || 1)
+    );
     const limit = Math.min(
       50,
       Math.max(1, parseInt(String(req.query.limit ?? "20"), 10) || 20)
@@ -177,33 +205,83 @@ router.get("/:id", async (req, res, next) => {
 
 router.patch("/:id/status", async (req, res, next) => {
   try {
-    const incident = await findIncidentOr404(req.params.id);
+    const { id } = req.params;
+    assertValidId(id);
 
-    const { status } = req.body ?? {};
+    const { status: requestedStatus, expectedStatus: requestedExpected } =
+      req.body ?? {};
+
     const nextStatus = requireTrimmedString(
-      status,
+      requestedStatus,
       `Status must be one of: ${STATUSES.join(", ")}`
     );
     if (!STATUSES.includes(nextStatus)) {
       throw createError(400, `Status must be one of: ${STATUSES.join(", ")}`);
     }
-    const allowed = ALLOWED_TRANSITIONS[incident.status] ?? [];
-    if (!allowed.includes(nextStatus)) {
+
+    // Validate expectedStatus if provided, and use it for atomic conditional update
+    let expectedStatus;
+    if (requestedExpected !== undefined && requestedExpected !== null) {
+      expectedStatus = requireTrimmedString(
+        requestedExpected,
+        `Status must be one of: ${STATUSES.join(", ")}`
+      );
+      if (!STATUSES.includes(expectedStatus)) {
+        throw createError(400, `Status must be one of: ${STATUSES.join(", ")}`);
+      }
+      // Pre-check transition from expected status
+      const allowed = ALLOWED_TRANSITIONS[expectedStatus] ?? [];
+      if (!allowed.includes(nextStatus)) {
+        throw createError(
+          400,
+          `Cannot change status from ${expectedStatus} to ${nextStatus}`
+        );
+      }
+    }
+
+    // Build conditional filter: match id and expected current status
+    let filter;
+    if (expectedStatus !== undefined) {
+      filter = { _id: id, status: expectedStatus };
+    } else {
+      // No expectedStatus: allow any predecessor status
+      const predecessors = Object.entries(ALLOWED_TRANSITIONS)
+        .filter(([_, allowed]) => allowed.includes(nextStatus))
+        .map(([from]) => from);
+      filter = { _id: id, status: { $in: predecessors } };
+    }
+
+    // Single atomic update: set new status and push timeline entry
+    const updated = await Incident.findOneAndUpdate(
+      filter,
+      {
+        $set: { status: nextStatus },
+        $push: {
+          timeline: {
+            note:
+              expectedStatus !== undefined
+                ? `Status changed from ${expectedStatus} to ${nextStatus}`
+                : `Status changed to ${nextStatus}`,
+            author: req.userId,
+          },
+        },
+      },
+      { new: true, runValidators: true }
+    );
+
+    // If nothing matched, re-read to distinguish 404 vs 409
+    if (!updated) {
+      const incident = await Incident.findById(id);
+      if (!incident) {
+        throw createError(404, "Incident not found");
+      }
       throw createError(
-        400,
-        `Cannot change status from ${incident.status} to ${nextStatus}`
+        409,
+        `Incident status changed to ${incident.status}`
       );
     }
 
-    const previousStatus = incident.status;
-    incident.status = nextStatus;
-    incident.timeline.push({
-      note: `Status changed from ${previousStatus} to ${nextStatus}`,
-      author: req.userId,
-    });
-    await incident.save();
-
-    res.json(incident);
+    res.json(updated);
   } catch (err) {
     next(err);
   }
@@ -215,6 +293,12 @@ router.post("/:id/notes", async (req, res, next) => {
 
     const { note } = req.body ?? {};
     const trimmedNote = requireTrimmedString(note, "Note is required");
+    if (trimmedNote.length > MAX_NOTE_LENGTH) {
+      throw createError(
+        400,
+        `Note must be at most ${MAX_NOTE_LENGTH} characters`
+      );
+    }
 
     incident.timeline.push({
       note: trimmedNote,

@@ -1,6 +1,12 @@
 export const STATUSES = ["open", "investigating", "resolved"];
 export const SEVERITIES = ["low", "medium", "high", "critical"];
 
+export const MAX_TITLE_LENGTH = 200;
+export const MAX_DESCRIPTION_LENGTH = 5000;
+export const MAX_SERVICE_LENGTH = 100;
+export const MAX_NOTE_LENGTH = 2000;
+export const MAX_PAGE = 1000;
+
 export const STATUS_LABELS = {
   open: "Open",
   investigating: "Investigating",

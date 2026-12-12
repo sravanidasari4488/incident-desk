@@ -6,6 +6,7 @@ import { EmptyState, ErrorState, LoadingState } from "../components/AsyncState";
 import { useAuth } from "../context/AuthContext";
 import {
   ALLOWED_TRANSITIONS,
+  MAX_NOTE_LENGTH,
   SEVERITY_LABELS,
   STATUS_LABELS,
 } from "../constants/incidents";
@@ -58,6 +59,7 @@ export default function IncidentDetail() {
     try {
       const { data } = await api.patch(`/api/incidents/${id}/status`, {
         status: nextStatus,
+        expectedStatus: incident.status,
       });
       setIncident(data);
     } catch (err) {
@@ -73,6 +75,10 @@ export default function IncidentDetail() {
 
     if (!note.trim()) {
       setActionError("Note is required");
+      return;
+    }
+    if (note.trim().length > MAX_NOTE_LENGTH) {
+      setActionError(`Note must be at most ${MAX_NOTE_LENGTH} characters`);
       return;
     }
 
@@ -240,6 +246,7 @@ export default function IncidentDetail() {
                 Add a note
                 <textarea
                   rows={3}
+                  maxLength={MAX_NOTE_LENGTH}
                   value={note}
                   onChange={(event) => setNote(event.target.value)}
                   placeholder="What did you find or change?"
