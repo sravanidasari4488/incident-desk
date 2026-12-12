@@ -6,7 +6,7 @@ Small tech teams usually handle outages through chat and calls. Nothing records 
 
 It is a lightweight version of the core workflow in tools like Jira and PagerDuty, not a replacement for them. It does not detect outages or send alerts (see [Known limitations](#known-limitations)).
 
-**Demo video:** 
+**Demo video:** https://drive.google.com/file/d/19oIb8kObXKWKyTxin8LGw5Zne0BTEanc/view?usp=sharing
 
 ## Screenshots
 
