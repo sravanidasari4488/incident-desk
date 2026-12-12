@@ -251,35 +251,67 @@ router.patch("/:id/status", async (req, res, next) => {
       filter = { _id: id, status: { $in: predecessors } };
     }
 
-    // Single atomic update: set new status and push timeline entry
-    const updated = await Incident.findOneAndUpdate(
+    // Atomic conditional update; return the pre-update doc so the timeline
+    // note can use the status that was actually replaced.
+    let previous = await Incident.findOneAndUpdate(
       filter,
-      {
-        $set: { status: nextStatus },
-        $push: {
-          timeline: {
-            note:
-              expectedStatus !== undefined
-                ? `Status changed from ${expectedStatus} to ${nextStatus}`
-                : `Status changed to ${nextStatus}`,
-            author: req.userId,
-          },
-        },
-      },
-      { new: true, runValidators: true }
+      { $set: { status: nextStatus } },
+      { new: false, runValidators: true }
     );
 
-    // If nothing matched, re-read to distinguish 404 vs 409
-    if (!updated) {
+    if (!previous) {
       const incident = await Incident.findById(id);
       if (!incident) {
         throw createError(404, "Incident not found");
       }
-      throw createError(
-        409,
-        `Incident status changed to ${incident.status}`
-      );
+
+      if (expectedStatus === undefined) {
+        const allowedFromCurrent = ALLOWED_TRANSITIONS[incident.status] ?? [];
+        if (!allowedFromCurrent.includes(nextStatus)) {
+          throw createError(
+            400,
+            `Cannot change status from ${incident.status} to ${nextStatus}`
+          );
+        }
+
+        // Rare race: status changed to another valid predecessor. Retry once.
+        const retriedPrevious = await Incident.findOneAndUpdate(
+          { _id: id, status: incident.status },
+          { $set: { status: nextStatus } },
+          { new: false, runValidators: true }
+        );
+        if (!retriedPrevious) {
+          const latest = await Incident.findById(id);
+          if (!latest) {
+            throw createError(404, "Incident not found");
+          }
+          throw createError(
+            400,
+            `Cannot change status from ${latest.status} to ${nextStatus}`
+          );
+        }
+        previous = retriedPrevious;
+      } else {
+        // expectedStatus was sent but no longer matches the current status
+        throw createError(
+          409,
+          `Incident status changed to ${incident.status}`
+        );
+      }
     }
+
+    const updated = await Incident.findByIdAndUpdate(
+      id,
+      {
+        $push: {
+          timeline: {
+            note: `Status changed from ${previous.status} to ${nextStatus}`,
+            author: req.userId,
+          },
+        },
+      },
+      { new: true }
+    );
 
     res.json(updated);
   } catch (err) {
