@@ -24,3 +24,10 @@ process.env.JWT_SECRET = "test-only-jwt-secret-not-for-production-use";
 // src/app.js reads CLIENT_URL for CORS. A harmless non-production origin
 // keeps CORS active without pointing at a real deployment.
 process.env.CLIENT_URL = "http://localhost:4173";
+
+// src/routes/auth.js reads AUTH_RATE_LIMIT_MAX for the login/register rate
+// limiter (10 per IP per 15 minutes in production). Set it very high here so
+// the existing suites — which register and log in many times per file — are
+// never throttled. The one test that verifies the 429 response lowers it
+// temporarily and restores this value afterwards.
+process.env.AUTH_RATE_LIMIT_MAX = "100000";

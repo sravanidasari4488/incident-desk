@@ -1,11 +1,36 @@
 import { Router } from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import { rateLimit } from "express-rate-limit";
 import User from "../models/User.js";
 import { createError } from "../utils/errors.js";
 import { requireTrimmedString } from "../utils/strings.js";
 
 const router = Router();
+
+const DEFAULT_AUTH_RATE_LIMIT = 10;
+
+// Requests allowed per IP per 15-minute window across login + register.
+// Read per request so AUTH_RATE_LIMIT_MAX is honoured without a restart;
+// anything unset, unparseable or non-positive falls back to the default.
+const getAuthRateLimit = () => {
+  const parsed = Number.parseInt(process.env.AUTH_RATE_LIMIT_MAX, 10);
+  return Number.isInteger(parsed) && parsed > 0
+    ? parsed
+    : DEFAULT_AUTH_RATE_LIMIT;
+};
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: () => getAuthRateLimit(),
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (_req, res) => {
+    res.status(429).json({
+      message: "Too many authentication attempts. Please try again later.",
+    });
+  },
+});
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -36,7 +61,7 @@ const validateEmailAndPassword = (email, password) => {
   }
 };
 
-router.post("/register", async (req, res, next) => {
+router.post("/register", authLimiter, async (req, res, next) => {
   try {
     const { name, email, password } = req.body ?? {};
 
@@ -72,7 +97,7 @@ router.post("/register", async (req, res, next) => {
   }
 });
 
-router.post("/login", async (req, res, next) => {
+router.post("/login", authLimiter, async (req, res, next) => {
   try {
     const { email, password } = req.body ?? {};
 
