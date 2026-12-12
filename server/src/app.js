@@ -1,6 +1,7 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
+import mongoose from "mongoose";
 import authRoutes from "./routes/auth.js";
 import incidentRoutes from "./routes/incidents.js";
 import { createError } from "./utils/errors.js";
@@ -16,7 +17,14 @@ app.use(
 );
 
 app.get("/api/health", (_req, res) => {
-  res.json({ status: "ok" });
+  // readyState: 1 = connected. Anything else (disconnected, connecting,
+  // disconnecting) means the API cannot serve database-backed requests.
+  if (mongoose.connection.readyState === 1) {
+    return res.json({ status: "ok", database: "connected" });
+  }
+  return res
+    .status(503)
+    .json({ status: "degraded", database: "disconnected" });
 });
 
 app.use("/api/auth", authRoutes);
