@@ -13,3 +13,10 @@ export const SEVERITY_LABELS = {
   high: "High",
   critical: "Critical",
 };
+
+// Mirrors server ALLOWED_TRANSITIONS — UI only; server still enforces.
+export const ALLOWED_TRANSITIONS = {
+  open: ["investigating", "resolved"],
+  investigating: ["resolved", "open"],
+  resolved: ["investigating"],
+};

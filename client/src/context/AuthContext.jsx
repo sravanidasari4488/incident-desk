@@ -1,5 +1,5 @@
-import { createContext, useContext, useMemo, useState } from "react";
-import api from "../api/axios";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import api, { setUnauthorizedHandler } from "../api/axios";
 
 const AuthContext = createContext(null);
 
@@ -29,6 +29,14 @@ export function AuthProvider({ children }) {
     setToken(null);
     setUser(null);
   };
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      clearSession();
+    });
+
+    return () => setUnauthorizedHandler(null);
+  }, []);
 
   const login = async (email, password) => {
     const { data } = await api.post("/api/auth/login", { email, password });

@@ -211,7 +211,12 @@ export default function IncidentList() {
                 {incidents.map((incident) => (
                   <tr key={incident._id}>
                     <td data-label="Title">
-                      <span className="incident-title">{incident.title}</span>
+                      <Link
+                        to={`/incidents/${incident._id}`}
+                        className="incident-title"
+                      >
+                        {incident.title}
+                      </Link>
                       {incident.relatedDeployment ? (
                         <span className="incident-meta">
                           Deploy: {incident.relatedDeployment}

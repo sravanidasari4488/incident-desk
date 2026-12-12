@@ -2,16 +2,12 @@ import { Router } from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
+import { createError } from "../utils/errors.js";
+import { requireTrimmedString } from "../utils/strings.js";
 
 const router = Router();
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-const createError = (status, message) => {
-  const err = new Error(message);
-  err.status = status;
-  return err;
-};
 
 const toPublicUser = (user) => ({
   id: user._id,
@@ -44,9 +40,7 @@ router.post("/register", async (req, res, next) => {
   try {
     const { name, email, password } = req.body ?? {};
 
-    if (!name || !String(name).trim()) {
-      throw createError(400, "Name is required");
-    }
+    const trimmedName = requireTrimmedString(name, "Name is required");
 
     validateEmailAndPassword(email, password);
 
@@ -59,7 +53,7 @@ router.post("/register", async (req, res, next) => {
 
     const passwordHash = await bcrypt.hash(password, 10);
     const user = await User.create({
-      name: String(name).trim(),
+      name: trimmedName,
       email: normalizedEmail,
       passwordHash,
     });

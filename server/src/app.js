@@ -2,6 +2,7 @@ import express from "express";
 import cors from "cors";
 import authRoutes from "./routes/auth.js";
 import incidentRoutes from "./routes/incidents.js";
+import { createError } from "./utils/errors.js";
 
 const app = express();
 
@@ -20,14 +21,34 @@ app.use("/api/auth", authRoutes);
 app.use("/api/incidents", incidentRoutes);
 
 app.use((_req, _res, next) => {
-  const err = new Error("Not Found");
-  err.status = 404;
-  next(err);
+  next(createError(404, "Not Found"));
 });
 
 app.use((err, _req, res, _next) => {
+  console.error(err);
+
+  if (err.name === "ValidationError") {
+    const fieldMessages = err.errors
+      ? Object.values(err.errors)
+          .map((fieldError) => fieldError.message)
+          .filter(Boolean)
+          .join(", ")
+      : "";
+    return res
+      .status(400)
+      .json({ message: fieldMessages || "Validation failed" });
+  }
+
+  if (err.name === "CastError") {
+    const message = err.path
+      ? `Invalid value for '${err.path}'`
+      : "Invalid value";
+    return res.status(400).json({ message });
+  }
+
   const status = err.status || err.statusCode || 500;
-  const message = err.message || "Internal Server Error";
+  const message =
+    status >= 500 ? "Internal Server Error" : err.message || "Internal Server Error";
   res.status(status).json({ message });
 });
 

@@ -2,16 +2,12 @@ import { Router } from "express";
 import mongoose from "mongoose";
 import Incident, { SEVERITIES, STATUSES } from "../models/Incident.js";
 import requireAuth from "../middleware/requireAuth.js";
+import { createError } from "../utils/errors.js";
+import { requireTrimmedString } from "../utils/strings.js";
 
 const router = Router();
 
 router.use(requireAuth);
-
-const createError = (status, message) => {
-  const err = new Error(message);
-  err.status = status;
-  return err;
-};
 
 const escapeRegExp = (text) =>
   String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -42,16 +38,17 @@ router.post("/", async (req, res, next) => {
     const { title, description, service, relatedDeployment, severity } =
       req.body ?? {};
 
-    if (!title || !String(title).trim()) {
-      throw createError(400, "Title is required");
-    }
-    if (!description || !String(description).trim()) {
-      throw createError(400, "Description is required");
-    }
-    if (!service || !String(service).trim()) {
-      throw createError(400, "Service is required");
-    }
-    if (!severity || !SEVERITIES.includes(String(severity))) {
+    const trimmedTitle = requireTrimmedString(title, "Title is required");
+    const trimmedDescription = requireTrimmedString(
+      description,
+      "Description is required"
+    );
+    const trimmedService = requireTrimmedString(service, "Service is required");
+    const trimmedSeverity = requireTrimmedString(
+      severity,
+      `Severity must be one of: ${SEVERITIES.join(", ")}`
+    );
+    if (!SEVERITIES.includes(trimmedSeverity)) {
       throw createError(
         400,
         `Severity must be one of: ${SEVERITIES.join(", ")}`
@@ -69,14 +66,14 @@ router.post("/", async (req, res, next) => {
     }
 
     const incident = await Incident.create({
-      title: String(title).trim(),
-      description: String(description).trim(),
-      service: String(service).trim(),
+      title: trimmedTitle,
+      description: trimmedDescription,
+      service: trimmedService,
       relatedDeployment:
         relatedDeployment === undefined || relatedDeployment === null
           ? undefined
           : String(relatedDeployment).trim() || undefined,
-      severity: String(severity),
+      severity: trimmedSeverity,
       status: "open",
       createdBy: req.userId,
       timeline: [{ note: "Incident created", author: req.userId }],
@@ -183,11 +180,13 @@ router.patch("/:id/status", async (req, res, next) => {
     const incident = await findIncidentOr404(req.params.id);
 
     const { status } = req.body ?? {};
-    if (!status || !STATUSES.includes(String(status))) {
+    const nextStatus = requireTrimmedString(
+      status,
+      `Status must be one of: ${STATUSES.join(", ")}`
+    );
+    if (!STATUSES.includes(nextStatus)) {
       throw createError(400, `Status must be one of: ${STATUSES.join(", ")}`);
     }
-
-    const nextStatus = String(status);
     const allowed = ALLOWED_TRANSITIONS[incident.status] ?? [];
     if (!allowed.includes(nextStatus)) {
       throw createError(
@@ -215,12 +214,10 @@ router.post("/:id/notes", async (req, res, next) => {
     const incident = await findIncidentOr404(req.params.id);
 
     const { note } = req.body ?? {};
-    if (!note || !String(note).trim()) {
-      throw createError(400, "Note is required");
-    }
+    const trimmedNote = requireTrimmedString(note, "Note is required");
 
     incident.timeline.push({
-      note: String(note).trim(),
+      note: trimmedNote,
       author: req.userId,
     });
     await incident.save();

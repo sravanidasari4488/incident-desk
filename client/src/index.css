@@ -530,8 +530,126 @@ textarea {
   margin-top: 0.5rem;
 }
 
+.btn-danger {
+  background: #9b2c2c;
+}
+
+.detail-back {
+  margin: 0 0 0.35rem;
+  font-size: 0.95rem;
+}
+
+.detail-layout {
+  display: grid;
+  grid-template-columns: 1.2fr 0.8fr;
+  gap: 1rem;
+  align-items: start;
+}
+
+.detail-panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 1.25rem;
+}
+
+.detail-panel h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.05rem;
+}
+
+.detail-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.detail-description {
+  margin: 0 0 1.25rem;
+  white-space: pre-wrap;
+}
+
+.detail-meta {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.85rem;
+  margin: 0 0 1.5rem;
+}
+
+.detail-meta dt {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.detail-meta dd {
+  margin: 0.2rem 0 0;
+}
+
+.detail-actions .field-hint {
+  margin: -0.35rem 0 0.85rem;
+}
+
+.action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.timeline {
+  list-style: none;
+  margin: 0 0 1.25rem;
+  padding: 0;
+  display: grid;
+  gap: 0.85rem;
+}
+
+.timeline li {
+  padding-bottom: 0.85rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.timeline li:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.timeline-note {
+  margin: 0 0 0.25rem;
+}
+
+.timeline-meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.note-form label {
+  display: grid;
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+  font-size: 0.92rem;
+  font-weight: 500;
+}
+
+.note-form textarea {
+  width: 100%;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  resize: vertical;
+}
+
+.note-form textarea:focus {
+  outline: 2px solid rgba(15, 110, 86, 0.35);
+  border-color: var(--accent);
+}
+
 @media (max-width: 900px) {
-  .dashboard-grid {
+  .dashboard-grid,
+  .detail-layout {
     grid-template-columns: 1fr;
   }
 
@@ -564,7 +682,8 @@ textarea {
     grid-template-columns: 1fr;
   }
 
-  .form-row {
+  .form-row,
+  .detail-meta {
     grid-template-columns: 1fr;
   }
 
