@@ -143,6 +143,44 @@ textarea {
   color: var(--ink);
 }
 
+.password-field {
+  position: relative;
+}
+
+.password-field input {
+  padding-right: 2.6rem;
+}
+
+.password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 0.35rem;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.password-toggle:hover {
+  color: var(--ink);
+}
+
+.auth-form .password-toggle {
+  width: 2rem;
+  margin-top: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--muted);
+}
+
 .auth-form input:focus,
 .filters input:focus,
 .filters select:focus,
