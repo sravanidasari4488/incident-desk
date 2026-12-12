@@ -23,6 +23,7 @@ const getAuthRateLimit = () => {
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: () => getAuthRateLimit(),
+  skipSuccessfulRequests: true,
   standardHeaders: true,
   legacyHeaders: false,
   handler: (_req, res) => {

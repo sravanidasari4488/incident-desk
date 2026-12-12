@@ -18,7 +18,7 @@ It is a lightweight version of the core workflow in tools like Jira and PagerDut
 |---|---|
 | ![Incident detail](docs/screenshots/incident-detail.png) | ![New incident](docs/screenshots/new-incident.png) |
 
-| Test suite (33 passing) | Stale status change returns 409 |
+| Test suite (passing) | Stale status change returns 409 |
 |---|---|
 | ![Tests passing](docs/screenshots/tests-passing.png) | ![Postman 409](docs/screenshots/postman-409.png) |
 
@@ -33,6 +33,7 @@ The 409 screenshot shows a status change sent with a stale `expectedStatus` on a
 - **Search and filters:** filter by status and severity, search by title, and page through results (up to 50 per page).
 - **Dashboard:** counts by status and severity, computed with a MongoDB aggregation.
 - **Delete:** only the person who created an incident can delete it.
+- **Hardening:** security headers with `helmet`, per-IP rate limiting on login and register (429 after too many failed attempts; successful requests are not counted), and a health endpoint that reports database state (503 when the database is disconnected).
 - **Validation and errors:** inputs are type-checked, trimmed and length-limited. Errors return a consistent `{ message }` with the right status code (400, 401, 403, 404, 409).
 
 ### Status rules
@@ -164,9 +165,9 @@ cd server
 npm test
 ```
 
-The suite has 33 tests across authentication (12) and incidents (21). It uses an in-memory MongoDB and sets its own environment variables, so you do not need a database or a `.env` file to run it.
+The suite has 36 tests across authentication (12), incidents (21) and hardening (3: health check and rate limiting). It uses an in-memory MongoDB and sets its own environment variables, so you do not need a database or a `.env` file to run it.
 
-What is covered: registration and login (including duplicate emails, wrong passwords and non-string passwords), requests without a token, incident creation and validation, every allowed and forbidden status transition, the 409 for a stale `expectedStatus`, delete permissions, and list filters with invalid values.
+What is covered: registration and login (including duplicate emails, wrong passwords and non-string passwords), requests without a token, incident creation and validation, every allowed and forbidden status transition, the 409 for a stale `expectedStatus`, delete permissions, list filters with invalid values, the database-aware health check, and the 429 on repeated auth attempts.
 
 To check that the tests protect the rules, I temporarily allowed `resolved` to move back to `open` in the transitions table and ran the suite. One test failed as expected. I then reverted the change.
 
@@ -194,25 +195,24 @@ Things that did not go smoothly: Code0's free model was slow and hit its limit, 
 - *What I checked:* I tested each route in Postman against my expected results: create, validation errors, the 3-entry timeline after two status changes, and the forbidden transitions.
 - *Outcome:* the full incident API. I understand why the route order matters and why the search text is escaped.
 
-**3. Fixes from my code review.** I fed review findings back to Code0: fail fast on missing configuration, one shared string-validation helper, a shared `createError`, and an error handler that hides internals on 5xx.
-- *What I checked:* I started the server with each environment variable missing, and with a short `JWT_SECRET`, and confirmed it refused to start. I also sent a number as the password and got a 400 instead of a crash.
-- *Outcome:* stricter, more consistent backend behavior and a fixed password bug.
+**3. Fixes from my code review, and hardening.** I fed review findings back to Code0: fail fast on missing configuration, one shared string-validation helper, a shared `createError`, and an error handler that hides internals on 5xx. In a later pass I asked it to add `helmet`, rate limiting on login and register, and a database-aware health check, with tests.
+- *What I checked:* I started the server with each environment variable missing, and with a short `JWT_SECRET`, and confirmed it refused to start. I also sent a number as the password and got a 400 instead of a crash. After the hardening pass I ran the full test suite and checked that the app still worked in the browser.
+- *Outcome:* stricter, more consistent backend behavior, a fixed password bug, and basic protection against brute-force logins.
 
 **4. Atomic status updates and input limits.** I asked for a single conditional update (match the id and the expected status, set the status and push the timeline entry together), a 404 or 409 when it does not match, length limits and a page cap.
 - *What I checked:* I tested valid, stale and disallowed changes in Postman and confirmed the 200, 409 and 400 responses, and that the timeline had exactly the expected entries. I traced the handler by hand to understand why two simultaneous requests cannot both win.
 - *Outcome:* race-safe status changes and bounded inputs.
 
 **5. API test suite.** I asked Code0 (Test Writer) for Vitest and Supertest tests on an in-memory database, covering the cases listed above.
-- *What I checked:* I ran the suite (33 passing), checked that the tests match my Postman expectations, and broke a transition rule on purpose to confirm a test fails. I also listed what the tests do not cover.
+- *What I checked:* I ran the suite, checked that the tests match my Postman expectations, and broke a transition rule on purpose to confirm a test fails. I also listed what the tests do not cover.
 - *Outcome:* a repeatable regression suite, with its gaps documented above.
 
 ## Known limitations
 
 - The login token is stored in `localStorage` and cannot be revoked before it expires.
-- There is no rate limiting, and the register and login messages make it possible to tell which emails have accounts.
+- The register and login messages make it possible to tell which emails have accounts.
 - Any signed-in user can read and update any incident. This is deliberate, because the app is meant as a shared team workspace, but there are no roles or teams yet. Only deletion is restricted to the creator.
 - Status transitions and length limits are defined on both the client and the server and must be kept in sync by hand.
-- The health endpoint does not report database connectivity, and there are no security headers (for example, `helmet`).
 - The app does not detect outages or send notifications. It only records what people enter.
 - The app is not deployed. It runs locally.
 
