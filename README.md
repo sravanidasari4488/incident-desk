@@ -29,7 +29,7 @@ The 409 screenshot shows a status change sent with a stale `expectedStatus` on a
 - **Authentication:** register and log in with email and password. Passwords are hashed with bcrypt and sessions use JWTs that expire after one day.
 - **Incidents:** create an incident with a title, description, service, severity (low, medium, high, critical) and an optional related deployment, such as `deploy-2026-03-11-a3f2`.
 - **Status workflow:** open, investigating and resolved, with only valid transitions allowed (see below). Every change adds an entry to the incident's timeline.
-- **Timeline and notes:** each incident keeps a timeline of its creation, status changes and notes, with the author and time.
+- **Timeline and notes:** each incident keeps a timeline of its creation, status changes and notes, with the time of each entry. Each entry also stores the ID of the user who made it, but the UI does not show author names yet.
 - **Search and filters:** filter by status and severity, search by title, and page through results (up to 50 per page).
 - **Dashboard:** counts by status and severity, computed with a MongoDB aggregation.
 - **Delete:** only the person who created an incident can delete it.
@@ -213,6 +213,9 @@ Things that did not go smoothly: Code0's free model was slow and hit its limit, 
 - The register and login messages make it possible to tell which emails have accounts.
 - Any signed-in user can read and update any incident. This is deliberate, because the app is meant as a shared team workspace, but there are no roles or teams yet. Only deletion is restricted to the creator.
 - Status transitions and length limits are defined on both the client and the server and must be kept in sync by hand.
+- Timeline entries store the author's user ID, but the API does not return the author's name and the UI does not show it.
+- Route handlers in `server/src/routes/incidents.js` hold validation, business rules and database calls together. A next step would be to split them into controllers and a service layer.
+- Adding a note uses load-and-save, while status changes use a single conditional update. Notes only append to the timeline, so there is no state to protect, but the two paths are not consistent.
 - The app does not detect outages or send notifications. It only records what people enter.
 - The app is not deployed. It runs locally.
 
@@ -222,4 +225,5 @@ Things that did not go smoothly: Code0's free model was slow and hit its limit, 
 - Notifications (email or chat) when an incident is created or its status changes.
 - Team and role support.
 - AI-generated incident summaries from the timeline.
+- Show author names in the timeline.
 - Tests for the notes and stats endpoints, plus a few frontend tests.
